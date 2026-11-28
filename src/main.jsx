@@ -25,8 +25,10 @@ const CATS = {
   viagem: ["Viagem e Carnaval", "#6fb3c9"],
   outros: ["Outros", "#8a9690"],
 };
-const catName = (k) => (CATS[k] ? CATS[k][0] : k);
-const catColor = (k) => (CATS[k] ? CATS[k][1] : "#8a9690");
+let DYN = {};
+const catName = (k) => (DYN[k] && DYN[k].label) || (CATS[k] ? CATS[k][0] : k);
+const catColor = (k) => (DYN[k] && DYN[k].color) || (CATS[k] ? CATS[k][1] : "#8a9690");
+const PALETTE = ["#7ccfc0", "#d4b483", "#b08fd6", "#e0a3a3", "#8fb0d6", "#a6c46f"];
 
 function todaySP() {
   const p = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", hour12: false }).formatToParts(new Date());
@@ -177,13 +179,16 @@ function Gate({ recovery }) {
 }
 
 /* -------------------------------------------------------- folha: lançar */
-function AddSheet({ cycles, defaultMethod, onClose, onSaved }) {
+function AddSheet({ cycles, defaultMethod, catsFor, addCategory, onClose, onSaved }) {
   const t = todaySP();
   const iso = `${t.y}-${String(t.m).padStart(2, "0")}-${String(t.d).padStart(2, "0")}`;
   const [method, setMethod] = useState(defaultMethod);
   const [value, setValue] = useState("");
   const [desc, setDesc] = useState("");
-  const [cat, setCat] = useState("outros");
+  const [cat, setCat] = useState(defaultMethod === "debito" ? "d_outros" : "outros");
+  const [newCat, setNewCat] = useState("");
+  const list = catsFor(method);
+  useEffect(() => { setCat(list.some((x) => x[0] === (method === "debito" ? "d_outros" : "outros")) ? (method === "debito" ? "d_outros" : "outros") : list[0][0]); }, [method]); // eslint-disable-line
   const [date, setDate] = useState(iso);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -198,10 +203,13 @@ function AddSheet({ cycles, defaultMethod, onClose, onSaved }) {
     if (!(v > 0)) return setErr("Informe um valor maior que zero.");
     if (!desc.trim()) return setErr("Descreva o gasto.");
     if (!cyc) return setErr("Esta data não tem um ciclo cadastrado.");
+    if (cat === "__new" && !newCat.trim()) return setErr("Escreva o nome da nova categoria.");
     setBusy(true); setErr("");
+    let catKey = cat;
+    if (cat === "__new") { try { catKey = await addCategory(newCat, method); } catch { setBusy(false); return setErr("Não foi possível criar a categoria."); } }
     const { error } = await sb.from("expenses").insert({
       cycle: cid, date_label: `${String(parts.d).padStart(2, "0")}/${String(parts.m).padStart(2, "0")}`,
-      description: desc.trim().slice(0, 120), value: v, category: cat, source: "manual", payment_method: method, status: "confirmed",
+      description: desc.trim().slice(0, 120), value: v, category: catKey, source: "manual", payment_method: method, status: "confirmed",
     });
     setBusy(false);
     if (error) return setErr("Não foi possível salvar. Tente de novo.");
@@ -224,7 +232,8 @@ function AddSheet({ cycles, defaultMethod, onClose, onSaved }) {
         </div>
         <label className="field"><span>Descrição</span><input value={desc} maxLength={120} onChange={(e) => setDesc(e.target.value)} placeholder="Ex.: iFood almoço" /></label>
         <label className="field"><span>Categoria</span>
-          <select value={cat} onChange={(e) => setCat(e.target.value)}>{Object.keys(CATS).map((k) => <option key={k} value={k}>{catName(k)}</option>)}</select></label>
+          <select value={cat} onChange={(e) => setCat(e.target.value)}>{list.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="__new">Nova categoria…</option></select></label>
+        {cat === "__new" && <label className="field"><span>Nome da nova categoria</span><input value={newCat} maxLength={30} onChange={(e) => setNewCat(e.target.value)} /></label>}
         <p className="hint" style={{ color: "var(--sage)", fontSize: 13, margin: "0 0 12px" }}>{cyc ? (method === "debito" ? `Débito do ciclo ${cyc.label} (${fmtDM(debitDates(cyc).start)} → ${fmtDM(debitDates(cyc).end)}).` : `Entra na fatura ${cyc.label} (${cyc.period_label}).`) : "Sem ciclo cadastrado para esta data."}</p>
         {err && <p className="err" role="alert">{err}</p>}
         <button className="primary" disabled={busy}>{busy ? "Salvando…" : "Salvar lançamento"}</button>
@@ -235,14 +244,21 @@ function AddSheet({ cycles, defaultMethod, onClose, onSaved }) {
 }
 
 /* ------------------------------------------------------------ componentes */
-function Entry({ r, onDelete }) {
+function Entry({ r, onDelete, onCat, catsFor }) {
   const [ask, setAsk] = useState(false);
+  const [edit, setEdit] = useState(false);
+  const opts = catsFor(r.payment_method);
   return (
     <div className="row">
       <div className="ico"><Icon n={r.payment_method === "debito" ? "bank" : "card"} /></div>
       <div className="main">
         <b>{r.description}</b>
-        <span><span className={"tag" + (r.payment_method === "debito" ? " deb" : "")}>{r.payment_method === "debito" ? "Débito" : "Crédito"}</span>{r.date_label} · {catName(r.category)}{r.installment ? ` · ${r.installment}` : ""}</span>
+        <span><span className={"tag" + (r.payment_method === "debito" ? " deb" : "")}>{r.payment_method === "debito" ? "Débito" : "Crédito"}</span>{r.date_label} · {edit ? (
+          <select className="catsel" autoFocus value={r.category} aria-label="Categoria" onChange={(e) => { onCat(r, e.target.value); setEdit(false); }} onBlur={() => setEdit(false)}>
+            {!opts.some((o) => o[0] === r.category) && <option value={r.category}>{catName(r.category)}</option>}
+            {opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        ) : <button className="catbtn" onClick={() => setEdit(true)} aria-label={`Mudar categoria de ${r.description}`}>{catName(r.category)}</button>}{r.installment ? ` · ${r.installment}` : ""}</span>
       </div>
       <div className={"amt" + (r.value === 0 ? " zero" : "")}><M v={r.value} /></div>
       {ask ? (
@@ -302,7 +318,9 @@ function Private({ session }) {
     if (!c.data.length) { setState("denied"); return; }
     setCycles(c.data.map((x) => ({ ...x, salary: Number(x.salary) })));
     setExpenses(e.data.map((r) => ({ ...r, value: Number(r.value) })));
-    setSettings(Object.fromEntries(s.data.map((x) => [x.key, x.value])));
+    const st = Object.fromEntries(s.data.map((x) => [x.key, x.value]));
+    DYN = Object.fromEntries((Array.isArray(st.categories) ? st.categories : []).map((c) => [c.key, c]));
+    setSettings(st);
     setState("ready");
   }, []);
 
@@ -337,6 +355,24 @@ function Private({ session }) {
   const checkpoints = settings.checkpoints ?? [];
   const forecastMap = useMemo(() => Object.fromEntries((settings.forecast ?? []).map((f) => [f.id, f.parcelas])), [settings]);
   const metaAporte = meta ?? metaBase;
+  const catsFor = useCallback((method) => {
+    const dyn = Array.isArray(settings.categories) ? settings.categories : [];
+    const builtin = Object.keys(CATS).map((k) => [k, CATS[k][0]]);
+    if (method === "debito") { const d = dyn.filter((c) => c.kind === "debito").map((c) => [c.key, c.label]); return d.length ? d : builtin; }
+    return [...builtin, ...dyn.filter((c) => c.kind === "credito").map((c) => [c.key, c.label])];
+  }, [settings]);
+  const addCategory = async (label, kind) => {
+    const clean = label.trim().replace(/\s+/g, " ").slice(0, 30);
+    const key = (kind === "debito" ? "d_" : "c_") + clean.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24);
+    const list = Array.isArray(settings.categories) ? settings.categories : [];
+    if (!list.some((c) => c.key === key)) {
+      const next = [...list, { key, label: clean.charAt(0).toUpperCase() + clean.slice(1), kind, color: PALETTE[list.length % PALETTE.length] }];
+      const { error } = await sb.from("app_settings").upsert({ key: "categories", value: next, updated_at: new Date().toISOString() });
+      if (error) throw error;
+    }
+    return key;
+  };
+  const changeCat = async (r, key) => { await sb.from("expenses").update({ category: key }).eq("id", r.id); load(); };
 
   const nowId = cycleIdFor(todaySP());
   const finId = debitCycleIdFor(todaySP());
@@ -464,7 +500,7 @@ function Private({ session }) {
                       <><button className="mini" onClick={() => pickMethod(r, "credito")}>Crédito</button><button className="mini" onClick={() => pickMethod(r, "debito")}>Débito</button></>
                     ) : (
                       <select defaultValue="" onChange={(e) => e.target.value && pickCat(r, e.target.value)} aria-label="Categoria">
-                        <option value="" disabled>Categoria…</option>{Object.keys(CATS).map((k) => <option key={k} value={k}>{catName(k)}</option>)}
+                        <option value="" disabled>Categoria…</option>{catsFor(r.payment_method).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                       </select>
                     )}
                   </div>
@@ -475,7 +511,7 @@ function Private({ session }) {
             <section className="sec">
               <h2>Movimentação recente</h2>
               {sum.rows.filter((r) => r.status !== "pending_method").slice(0, 6).length ? (
-                sum.rows.filter((r) => r.status !== "pending_method").slice(0, 6).map((r) => <Entry key={r.id} r={r} onDelete={del} />)
+                sum.rows.filter((r) => r.status !== "pending_method").slice(0, 6).map((r) => <Entry key={r.id} r={r} onDelete={del} onCat={changeCat} catsFor={catsFor} />)
               ) : (
                 <div className="empty">Nada lançado em {cur.label} ainda. Mande um gasto pelo Telegram ou toque em Lançar.</div>
               )}
@@ -509,7 +545,7 @@ function Private({ session }) {
             )}
             <section className="sec">
               <h2>Lançamentos{catFilter ? `: ${catName(catFilter)}` : ""}</h2>
-              {listRows(sum.rows, "credito").length ? listRows(sum.rows, "credito").map((r) => <Entry key={r.id} r={r} onDelete={del} />) : <div className="empty">Nenhum lançamento no crédito neste ciclo.</div>}
+              {listRows(sum.rows, "credito").length ? listRows(sum.rows, "credito").map((r) => <Entry key={r.id} r={r} onDelete={del} onCat={changeCat} catsFor={catsFor} />) : <div className="empty">Nenhum lançamento no crédito neste ciclo.</div>}
             </section>
           </>
         )}
@@ -541,7 +577,7 @@ function Private({ session }) {
             </section>
             <section className="sec">
               <h2>Lançamentos no débito</h2>
-              {listRows(sum.rows, "debito").length ? listRows(sum.rows, "debito").map((r) => <Entry key={r.id} r={r} onDelete={del} />) : <div className="empty">Nenhum gasto no débito neste ciclo. O que sobrar do orçamento de <M v={budget} /> vai para o cofrinho.</div>}
+              {listRows(sum.rows, "debito").length ? listRows(sum.rows, "debito").map((r) => <Entry key={r.id} r={r} onDelete={del} onCat={changeCat} catsFor={catsFor} />) : <div className="empty">Nenhum gasto no débito neste ciclo. O que sobrar do orçamento de <M v={budget} /> vai para o cofrinho.</div>}
             </section>
           </>
         )}
@@ -656,7 +692,7 @@ function Private({ session }) {
         ))}
       </nav></div>
 
-      {sheet && <AddSheet cycles={cycles} defaultMethod={sheet} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />}
+      {sheet && <AddSheet cycles={cycles} defaultMethod={sheet} catsFor={catsFor} addCategory={addCategory} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} />}
       {toast && <div className="toast" role="status">{toast.msg}{toast.undo && <button onClick={toast.undo}>Desfazer</button>}</div>}
       {veil && <div className="privacy-veil" aria-hidden="true">Protegido</div>}
     </Hide.Provider>
