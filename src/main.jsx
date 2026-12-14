@@ -122,7 +122,10 @@ function Gate({ recovery }) {
     try {
       if (mode === "in") {
         const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password: pw });
-        if (error) setErr("E-mail ou senha incorretos.");
+        if (error) {
+          const wrong = error.status === 400 || error.status === 401 || error.code === "invalid_credentials";
+          setErr(wrong ? "E-mail ou senha incorretos." : "Servidor indisponível no momento (não é a senha). Tente de novo em alguns minutos.");
+        }
       } else if (mode === "up") {
         if (pw.length < 12) throw new Error("Use uma senha com pelo menos 12 caracteres.");
         if (pw !== pw2) throw new Error("As senhas não conferem.");
