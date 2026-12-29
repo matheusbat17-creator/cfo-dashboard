@@ -401,7 +401,10 @@ function Private({ session }) {
     const cardProj = b.card + floor;
     const aporte = c.salary - cardProj - b.fin - gym - fixedContribution - Math.max(budget, b.deb);
     const aporteHist = c.salary - b.card - b.fin - fixedContribution - (b.debN ? b.deb : budget);
-    return { ...b, fc, floor, gym, cardProj, aporte, aporteHist, sobraDeb: Math.max(0, budget - b.deb) };
+    const isFin = (n) => /^financiamento/i.test(n || "");
+    const finPart = b.rows.filter((r) => r.payment_method !== "debito" && r.status !== "pending_method" && isFin(r.description)).reduce((t, r) => t + r.value, 0)
+      + (fc ? [...fixas, ...fc].filter((x) => isFin(x[0])).reduce((t, x) => t + x[1] - x[2], 0) : 0);
+    return { ...b, fc, floor, gym, cardProj, finPart, aporte, aporteHist, sobraDeb: Math.max(0, budget - b.deb) };
   }, [by, forecastMap, fixas, gympass, fixedContribution, budget, settings.gympass_from]);
 
   const cur = cycles.find((c) => c.id === cid);
@@ -529,6 +532,7 @@ function Private({ session }) {
             <section className="hero">
               <p className="hero-label">Fatura de {cur.label}{sum.fc ? ", prevista" : ""}</p>
               <p className="hero-fig"><small>R$</small><M v={fmtNum(sum.cardProj)} plain /></p>
+              {sum.finPart > 0 && <p style={{ margin: "6px 0 10px", fontSize: 15, opacity: 0.8 }}><M v={sum.cardProj - sum.finPart} /> cartão + <M v={sum.finPart} /> financiamento</p>}
               <div className="status">Vence em {cur.due_date.split("-").reverse().join("/")}, compras de {cur.period_label}</div>
             </section>
             <section className="sec">
