@@ -15,6 +15,7 @@ const CATS = {
   essencial: ["Essencial", "#7fc4a3"],
   compromisso: ["Compromisso", "#8fb0d6"],
   financiamento: ["Financiamento", "#e3c26b"],
+  reembolso: ["A receber (reembolsos)", "#74c69d"],
   cortavel: ["Cortável", "#d99a6c"],
   delivery_restaurante: ["Delivery e restaurante", "#d27a6c"],
   compras_online: ["Compras online", "#c58fb5"],
@@ -264,7 +265,7 @@ function Entry({ r, onDelete, onCat, catsFor }) {
           </select>
         ) : <button className="catbtn" onClick={() => setEdit(true)} aria-label={`Mudar categoria de ${r.description}`}>{catName(r.category)}</button>}{r.installment ? ` · ${r.installment}` : ""}</span>
       </div>
-      <div className={"amt" + (r.value === 0 ? " zero" : "")}><M v={r.value} /></div>
+      <div className={"amt" + (r.category !== "reembolso" && r.value === 0 ? " zero" : "")}>{r.category === "reembolso" ? <span style={{ color: "#74c69d" }}>+<M v={r.reimbursed || 0} /></span> : <M v={r.value} />}</div>
       {ask ? (
         <div className="confirm">
           <button className="mini danger" onClick={() => onDelete(r)}>Apagar</button>
@@ -279,7 +280,7 @@ function Entry({ r, onDelete, onCat, catsFor }) {
 
 function CatBars({ rows, active, onPick }) {
   const tot = {};
-  rows.forEach((r) => { tot[r.category] = (tot[r.category] || 0) + r.value; });
+  rows.forEach((r) => { tot[r.category] = (tot[r.category] || 0) + (r.category === "reembolso" ? r.reimbursed || 0 : r.value); });
   const list = Object.entries(tot).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const max = list.length ? list[0][1] : 1;
   if (!list.length) return null;
@@ -315,7 +316,7 @@ function Private({ session }) {
   const load = useCallback(async () => {
     const [c, e, s] = await Promise.all([
       sb.from("cycles").select("id,label,period_label,due_date,salary").order("due_date"),
-      sb.from("expenses").select("id,cycle,date_label,description,value,category,installment,status,source,payment_method,needs_review,clarifying_question,created_at").is("deleted_at", null).order("created_at", { ascending: false }).limit(3000),
+      sb.from("expenses").select("id,cycle,date_label,description,value,reimbursed,category,installment,status,source,payment_method,needs_review,clarifying_question,created_at").is("deleted_at", null).order("created_at", { ascending: false }).limit(3000),
       sb.from("app_settings").select("key,value"),
     ]);
     if (c.error || e.error || s.error) { setState("error"); return; }
