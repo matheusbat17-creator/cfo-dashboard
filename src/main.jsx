@@ -14,6 +14,7 @@ const DAY = 86400000;
 const CATS = {
   essencial: ["Essencial", "#7fc4a3"],
   compromisso: ["Compromisso", "#8fb0d6"],
+  financiamento: ["Financiamento", "#e3c26b"],
   cortavel: ["Cortável", "#d99a6c"],
   delivery_restaurante: ["Delivery e restaurante", "#d27a6c"],
   compras_online: ["Compras online", "#c58fb5"],
