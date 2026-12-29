@@ -253,10 +253,10 @@ function Entry({ r, onDelete, onCat, catsFor }) {
   const opts = catsFor(r.payment_method);
   return (
     <div className="row">
-      <div className="ico"><Icon n={r.payment_method === "debito" ? "bank" : "card"} /></div>
+      <div className="ico"><Icon n={r.payment_method === "debito" || r.payment_method === "conta" ? "bank" : "card"} /></div>
       <div className="main">
         <b>{r.description}</b>
-        <span><span className={"tag" + (r.payment_method === "debito" ? " deb" : "")}>{r.payment_method === "debito" ? "Débito" : "Crédito"}</span>{r.date_label} · {edit ? (
+        <span><span className={"tag" + (r.payment_method === "debito" ? " deb" : "")}>{r.payment_method === "debito" ? "Débito" : r.payment_method === "conta" ? "Conta" : "Crédito"}</span>{r.date_label} · {edit ? (
           <select className="catsel" autoFocus value={r.category} aria-label="Categoria" onChange={(e) => { onCat(r, e.target.value); setEdit(false); }} onBlur={() => setEdit(false)}>
             {!opts.some((o) => o[0] === r.category) && <option value={r.category}>{catName(r.category)}</option>}
             {opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -383,26 +383,26 @@ function Private({ session }) {
 
   const by = useMemo(() => {
     const o = {};
-    cycles.forEach((c) => { o[c.id] = { card: 0, deb: 0, debN: 0, rows: [] }; });
+    cycles.forEach((c) => { o[c.id] = { card: 0, deb: 0, debN: 0, fin: 0, rows: [] }; });
     expenses.forEach((r) => {
       const b = o[r.cycle]; if (!b) return;
       b.rows.push(r);
       if (r.status === "pending_method") return;
-      if (r.payment_method === "debito") { b.deb += r.value; b.debN++; } else b.card += r.value;
+      if (r.payment_method === "debito") { b.deb += r.value; b.debN++; } else if (r.payment_method === "conta") b.fin += r.value; else b.card += r.value;
     });
     return o;
   }, [cycles, expenses]);
 
   const summarize = useCallback((c) => {
-    const b = by[c.id] || { card: 0, deb: 0, debN: 0, rows: [] };
+    const b = by[c.id] || { card: 0, deb: 0, debN: 0, fin: 0, rows: [] };
     const fc = forecastMap[c.id];
     const floor = fc ? sumNet(fixas) + sumNet(fc) : 0;
-    const gym = fc ? gympass : 0;
+    const gym = (fc || (settings.gympass_from && c.due_date >= settings.gympass_from)) ? gympass : 0;
     const cardProj = b.card + floor;
-    const aporte = c.salary - cardProj - gym - fixedContribution - Math.max(budget, b.deb);
-    const aporteHist = c.salary - b.card - fixedContribution - (b.debN ? b.deb : budget);
+    const aporte = c.salary - cardProj - b.fin - gym - fixedContribution - Math.max(budget, b.deb);
+    const aporteHist = c.salary - b.card - b.fin - fixedContribution - (b.debN ? b.deb : budget);
     return { ...b, fc, floor, gym, cardProj, aporte, aporteHist, sobraDeb: Math.max(0, budget - b.deb) };
-  }, [by, forecastMap, fixas, gympass, fixedContribution, budget]);
+  }, [by, forecastMap, fixas, gympass, fixedContribution, budget, settings.gympass_from]);
 
   const cur = cycles.find((c) => c.id === cid);
   const sum = cur ? summarize(cur) : null;
@@ -486,6 +486,8 @@ function Private({ session }) {
               <div><p>Débito</p><strong><M v={sum.deb} /></strong><span>{sum.deb > budget ? "acima do orçamento" : <>restam <M v={sum.sobraDeb} /> de <M v={budget} /></>}</span></div>
             </div>
 
+            {sum.fin > 0 && <p className="hint" style={{ margin: "10px 4px 0" }}>Além do cartão, saem <M v={sum.fin} /> direto da conta neste ciclo (financiamento).</p>}
+
             {isOpen && folga > 0 && (
               <section className="sec">
                 <h2>Folga no cartão</h2>
@@ -532,7 +534,7 @@ function Private({ session }) {
             <section className="sec">
               <h2>Por categoria</h2>
               <p className="hint">Toque em uma categoria para filtrar a lista.</p>
-              <CatBars rows={sum.rows.filter((r) => r.payment_method !== "debito" && r.status !== "pending_method")} active={catFilter} onPick={setCatFilter} />
+              <CatBars rows={sum.rows.filter((r) => r.payment_method !== "debito" && r.payment_method !== "conta" && r.status !== "pending_method")} active={catFilter} onPick={setCatFilter} />
             </section>
             {sum.fc && (
               <section className="sec">
@@ -544,6 +546,13 @@ function Private({ session }) {
                     <div className="row" key={i}><div className="main"><b>{x[0]}</b></div><div className="amt"><M v={x[1] - x[2]} /></div></div>
                   ))}
                 </details>
+              </section>
+            )}
+            {sum.fin > 0 && (
+              <section className="sec">
+                <h2>Fora do cartão</h2>
+                <p className="hint">Pagos direto da conta neste ciclo, não entram na fatura: <M v={sum.fin} />.</p>
+                {sum.rows.filter((r) => r.payment_method === "conta").map((r) => <Entry key={r.id} r={r} onDelete={del} onCat={changeCat} catsFor={catsFor} />)}
               </section>
             )}
             <section className="sec">
